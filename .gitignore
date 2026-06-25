@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.env
+
+# Dados e modelos treinados
+models/*.pkl
+models/*.joblib
+models/saved/
+data/raw/
+data/processed/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Docker
+.docker/
+
+# IDE
+.vscode/
+.idea/
+*.swp
