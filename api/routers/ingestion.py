@@ -139,7 +139,7 @@ async def ingest_custom_metrics(
             duration_seconds=payload.duration_seconds,
             environment=payload.environment,
             branch=payload.branch,
-            metadata=payload.extra_data,
+            extra_metadata=payload.extra_data,
             executed_at=payload.executed_at or datetime.utcnow(),
             created_at=datetime.utcnow(),
         )

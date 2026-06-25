@@ -9,8 +9,6 @@
 #   4. Docs da API em: http://localhost:8000/docs
 #   5. Jupyter Lab em: http://localhost:8888
 
-version: "3.9"
-
 services:
 
   # ------------------------------------------------------------------
@@ -97,7 +95,8 @@ services:
       - ./notebooks:/home/jovyan/notebooks
       # Acesso aos modelos e dados do projeto (somente leitura)
       - .:/home/jovyan/project:ro
-      - models_data:/home/jovyan/project/models/saved
+      # Fora de /project para não conflitar com o bind mount :ro
+      - models_data:/home/jovyan/models/saved
     depends_on:
       - postgres
     networks:

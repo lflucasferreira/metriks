@@ -41,7 +41,7 @@ def parse_cypress_report(payload: CypressReportPayload) -> TestExecution:
         environment=payload.environment,
         branch=payload.branch,
         commit_sha=payload.commit_sha,
-        metadata=metadata if metadata else None,
+        extra_metadata=metadata if metadata else None,
         executed_at=payload.executed_at or datetime.utcnow(),
         created_at=datetime.utcnow(),
     )

@@ -11,6 +11,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
+COPY docker/jupyter-entrypoint.sh /usr/local/bin/jupyter-entrypoint.sh
+RUN chmod +x /usr/local/bin/jupyter-entrypoint.sh
+
 # Volta para o usuário padrão do Jupyter (jovyan)
 USER $NB_UID
 
@@ -34,3 +37,7 @@ WORKDIR /home/jovyan
 
 # Porta padrão do Jupyter Lab
 EXPOSE 8888
+
+# Entrypoint roda como root para ajustar permissões do volume de modelos
+USER root
+ENTRYPOINT ["/usr/local/bin/jupyter-entrypoint.sh"]
