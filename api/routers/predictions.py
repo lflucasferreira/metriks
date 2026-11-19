@@ -7,10 +7,15 @@ Endpoints disponíveis:
 - POST /predictions/failure       — predizer probabilidade de falha
 - POST /predictions/risk          — calcular risk score de uma release
 - POST /predictions/reload        — recarregar modelos do disco (após re-treinamento)
-"""
-from fastapi import APIRouter, HTTPException, status
-import pandas as pd
 
+Todas as predições são persistidas em ml_predictions. Opcionalmente atualizam
+test_executions (execution_id) ou releases (version + project_name).
+"""
+from fastapi import APIRouter, Depends, HTTPException, status
+import pandas as pd
+from sqlalchemy.orm import Session
+
+from api.database import get_db
 from api.ml_registry import (
     get_anomaly_detector,
     get_failure_predictor,
@@ -18,6 +23,7 @@ from api.ml_registry import (
     invalidar_cache,
     status_modelos,
 )
+from api.prediction_store import persistir_anomalia, persistir_falha, persistir_risco
 from api.schemas.analytics_schemas import (
     AnomalyDetectionRequest,
     AnomalyDetectionResponse,
@@ -26,6 +32,9 @@ from api.schemas.analytics_schemas import (
     RiskScoreRequest,
     RiskScoreResponse,
 )
+from models.anomaly_detector import AnomalyDetector
+from models.failure_predictor import FailurePredictor
+from models.risk_scorer import RiskScorer
 
 router = APIRouter(prefix="/predictions", tags=["predictions"])
 
@@ -72,10 +81,14 @@ def recarregar_modelos() -> dict:
     description=(
         "Usa o modelo Isolation Forest para detectar se as métricas de uma execução "
         "são estatisticamente anômalas em relação ao histórico. "
-        "Requer que o modelo tenha sido treinado e salvo previamente."
+        "Requer que o modelo tenha sido treinado e salvo previamente. "
+        "O resultado é persistido em ml_predictions."
     ),
 )
-def detectar_anomalia(payload: AnomalyDetectionRequest) -> AnomalyDetectionResponse:
+def detectar_anomalia(
+    payload: AnomalyDetectionRequest,
+    db: Session = Depends(get_db),
+) -> AnomalyDetectionResponse:
     """
     Detecta se uma execução de testes possui métricas anômalas.
 
@@ -87,7 +100,7 @@ def detectar_anomalia(payload: AnomalyDetectionRequest) -> AnomalyDetectionRespo
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
-    df = pd.DataFrame([payload.model_dump()])
+    df = pd.DataFrame([payload.model_dump(exclude={"execution_id"})])
     resultado = detector.detectar(df).iloc[0]
 
     eh_anomalia = bool(resultado["anomalia"])
@@ -105,10 +118,22 @@ def detectar_anomalia(payload: AnomalyDetectionRequest) -> AnomalyDetectionRespo
             "As métricas estão consistentes com o histórico de execuções."
         )
 
+    registro = persistir_anomalia(
+        db,
+        execution_id=payload.execution_id,
+        anomalia=eh_anomalia,
+        anomalia_score=score,
+        interpretacao=interpretacao,
+        input_payload=payload.model_dump(mode="json"),
+        model_version=AnomalyDetector.MODEL_VERSION,
+    )
+
     return AnomalyDetectionResponse(
         anomalia=eh_anomalia,
         anomalia_score=score,
         interpretacao=interpretacao,
+        prediction_id=registro.id,
+        execution_id=payload.execution_id,
     )
 
 
@@ -123,10 +148,13 @@ def detectar_anomalia(payload: AnomalyDetectionRequest) -> AnomalyDetectionRespo
     description=(
         "Usa o modelo Random Forest para estimar a probabilidade de uma execução "
         "de testes resultar em falha, com base na ferramenta, ambiente, tamanho da suite "
-        "e histórico recente de falhas."
+        "e histórico recente de falhas. O resultado é persistido em ml_predictions."
     ),
 )
-def predizer_falha(payload: FailurePredictionRequest) -> FailurePredictionResponse:
+def predizer_falha(
+    payload: FailurePredictionRequest,
+    db: Session = Depends(get_db),
+) -> FailurePredictionResponse:
     """
     Prediz a probabilidade de uma execução de testes falhar.
 
@@ -138,13 +166,12 @@ def predizer_falha(payload: FailurePredictionRequest) -> FailurePredictionRespon
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
-    df = pd.DataFrame([payload.model_dump()])
+    df = pd.DataFrame([payload.model_dump(exclude={"execution_id"})])
     resultado = preditor.prever_probabilidade(df).iloc[0]
 
     prob = float(resultado["prob_falha"])
     risco = str(resultado["risco"])
 
-    # Texto explicativo baseado na categoria de risco
     explicacoes = {
         "baixo": f"Baixo risco de falha ({prob:.1%}). A execução tem boa chance de passar.",
         "médio": f"Risco moderado ({prob:.1%}). Monitore o resultado com atenção.",
@@ -153,10 +180,22 @@ def predizer_falha(payload: FailurePredictionRequest) -> FailurePredictionRespon
     }
     interpretacao = explicacoes.get(risco, f"Probabilidade de falha: {prob:.1%}")
 
+    registro = persistir_falha(
+        db,
+        execution_id=payload.execution_id,
+        prob_falha=round(prob, 4),
+        risco=risco,
+        interpretacao=interpretacao,
+        input_payload=payload.model_dump(mode="json"),
+        model_version=FailurePredictor.MODEL_VERSION,
+    )
+
     return FailurePredictionResponse(
         prob_falha=round(prob, 4),
         risco=risco,
         interpretacao=interpretacao,
+        prediction_id=registro.id,
+        execution_id=payload.execution_id,
     )
 
 
@@ -170,10 +209,14 @@ def predizer_falha(payload: FailurePredictionRequest) -> FailurePredictionRespon
     summary="Calcular risk score de uma release",
     description=(
         "Usa Regressão Logística para calcular a probabilidade de uma release "
-        "causar incidentes em produção, com base em métricas de qualidade do ciclo de build."
+        "causar incidentes em produção. Persiste em ml_predictions e, se version "
+        "e project_name forem informados, faz upsert em releases."
     ),
 )
-def calcular_risk_score(payload: RiskScoreRequest) -> RiskScoreResponse:
+def calcular_risk_score(
+    payload: RiskScoreRequest,
+    db: Session = Depends(get_db),
+) -> RiskScoreResponse:
     """
     Calcula o risk score de uma release antes do deploy em produção.
 
@@ -186,7 +229,7 @@ def calcular_risk_score(payload: RiskScoreRequest) -> RiskScoreResponse:
     except RuntimeError as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
-    df = pd.DataFrame([payload.model_dump()])
+    df = pd.DataFrame([payload.model_dump(exclude={"version", "project_name"})])
     resultado = scorer.calcular_score(df).iloc[0]
 
     score = float(resultado["risk_score"])
@@ -200,8 +243,21 @@ def calcular_risk_score(payload: RiskScoreRequest) -> RiskScoreResponse:
     }
     interpretacao = explicacoes.get(label, f"Risk score: {score:.1%}")
 
+    registro = persistir_risco(
+        db,
+        version=payload.version,
+        project_name=payload.project_name,
+        risk_score=round(score, 4),
+        risk_label=label,
+        interpretacao=interpretacao,
+        input_payload=payload.model_dump(mode="json"),
+        model_version=RiskScorer.MODEL_VERSION,
+    )
+
     return RiskScoreResponse(
         risk_score=round(score, 4),
         risk_label=label,
         interpretacao=interpretacao,
+        prediction_id=registro.id,
+        release_id=registro.release_id,
     )

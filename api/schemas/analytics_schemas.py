@@ -25,6 +25,10 @@ class TestExecutionOut(BaseModel):
     branch: Optional[str]
     executed_at: datetime
     created_at: datetime
+    anomalia: Optional[bool] = None
+    anomalia_score: Optional[float] = None
+    prob_falha: Optional[float] = None
+    risco_falha: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
@@ -74,6 +78,39 @@ class BuildSummary(BaseModel):
     avg_coverage_percent: Optional[float]
 
 
+class ReleaseOut(BaseModel):
+    """Representa uma release com risk score calculado pela IA."""
+    id: int
+    version: str
+    project_name: str
+    risk_score: Optional[float]
+    risk_label: Optional[str]
+    test_pass_rate: Optional[float]
+    coverage_percent: Optional[float]
+    open_bugs_count: Optional[int]
+    critical_bugs_count: Optional[int]
+    ai_model_version: Optional[str]
+    released_at: Optional[datetime]
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MLPredictionOut(BaseModel):
+    """Registro de predição persistido no histórico."""
+    id: int
+    prediction_type: str
+    execution_id: Optional[int]
+    release_id: Optional[int]
+    model_name: str
+    model_version: Optional[str]
+    input_payload: dict = Field(description="Dados enviados na requisição")
+    result_payload: dict = Field(description="Resultado completo da predição")
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 # ------------------------------------------------------------------
 # Schemas de entrada e saída: Predictions
 # ------------------------------------------------------------------
@@ -83,6 +120,9 @@ class AnomalyDetectionRequest(BaseModel):
     total_tests: int = Field(..., ge=0)
     failed_tests: int = Field(..., ge=0)
     duration_seconds: float = Field(..., ge=0)
+    execution_id: Optional[int] = Field(
+        None, description="ID da execução em test_executions para atualizar o registro"
+    )
 
 
 class AnomalyDetectionResponse(BaseModel):
@@ -92,6 +132,8 @@ class AnomalyDetectionResponse(BaseModel):
         description="Score de anomalia: quanto mais negativo, mais anômalo"
     )
     interpretacao: str = Field(description="Texto explicativo do resultado")
+    prediction_id: int = Field(description="ID do registro em ml_predictions")
+    execution_id: Optional[int] = Field(None, description="Execução atualizada, se informada")
 
 
 class FailurePredictionRequest(BaseModel):
@@ -104,6 +146,9 @@ class FailurePredictionRequest(BaseModel):
     falhas_ultimas_5: float = Field(
         0.0, ge=0, description="Média de falhas nas últimas 5 execuções"
     )
+    execution_id: Optional[int] = Field(
+        None, description="ID da execução em test_executions para atualizar o registro"
+    )
 
 
 class FailurePredictionResponse(BaseModel):
@@ -111,6 +156,8 @@ class FailurePredictionResponse(BaseModel):
     prob_falha: float = Field(description="Probabilidade de falha (0.0 a 1.0)")
     risco: str = Field(description="Categoria: baixo, médio, alto, crítico")
     interpretacao: str = Field(description="Texto explicativo do resultado")
+    prediction_id: int = Field(description="ID do registro em ml_predictions")
+    execution_id: Optional[int] = Field(None, description="Execução atualizada, se informada")
 
 
 class RiskScoreRequest(BaseModel):
@@ -122,6 +169,8 @@ class RiskScoreRequest(BaseModel):
     failed_builds_last_7d: int = Field(0, ge=0)
     avg_build_duration_delta: float = Field(0.0, description="Variação na duração do build")
     dias_desde_ultimo_incidente: int = Field(30, ge=0)
+    version: Optional[str] = Field(None, description="Versão da release (ex: 1.4.2)")
+    project_name: Optional[str] = Field(None, description="Nome do projeto para upsert em releases")
 
 
 class RiskScoreResponse(BaseModel):
@@ -129,3 +178,5 @@ class RiskScoreResponse(BaseModel):
     risk_score: float = Field(description="Probabilidade de incidente (0.0 a 1.0)")
     risk_label: str = Field(description="Classificação: low, medium, high, critical")
     interpretacao: str = Field(description="Texto explicativo do resultado")
+    prediction_id: int = Field(description="ID do registro em ml_predictions")
+    release_id: Optional[int] = Field(None, description="Release criada/atualizada, se version e project_name informados")

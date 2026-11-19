@@ -129,7 +129,12 @@ class RiskScorer:
             auc = roc_auc_score(y_val, y_prob)
             print(f"[RiskScorer] AUC-ROC: {auc:.3f}")
             print("[RiskScorer] Relatório de classificação (validação):")
-            print(classification_report(y_val, y_pred, target_names=["sem incidente", "com incidente"]))
+            print(classification_report(
+                y_val, y_pred,
+                target_names=["sem incidente", "com incidente"],
+                labels=[0, 1],
+                zero_division=0,
+            ))
 
         return self
 

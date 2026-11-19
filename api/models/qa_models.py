@@ -28,6 +28,10 @@ class TestExecution(Base):
     extra_metadata: Mapped[dict | None] = mapped_column("metadata", JSONB, nullable=True)
     executed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+    anomalia: Mapped[bool | None] = mapped_column(nullable=True)
+    anomalia_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    prob_falha: Mapped[float | None] = mapped_column(Float, nullable=True)
+    risco_falha: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class CIBuild(Base):
@@ -86,4 +90,19 @@ class Release(Base):
     ai_model_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))
+
+
+class MLPrediction(Base):
+    """Histórico de predições dos modelos de ML."""
+    __tablename__ = "ml_predictions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    prediction_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    execution_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    release_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    input_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    result_payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    model_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    model_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True))

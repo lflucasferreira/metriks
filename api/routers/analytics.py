@@ -6,6 +6,8 @@ Endpoints disponíveis:
 - GET /analytics/executions/summary — resumo agregado das execuções
 - GET /analytics/builds             — lista builds de CI com filtros
 - GET /analytics/builds/summary     — resumo agregado dos builds
+- GET /analytics/releases           — lista releases com risk score
+- GET /analytics/predictions        — histórico de predições ML
 """
 from datetime import datetime
 from typing import Optional
@@ -14,12 +16,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from api.database import get_db
-from api.models.qa_models import TestExecution, CIBuild
+from api.models.qa_models import TestExecution, CIBuild, Release, MLPrediction
 from api.schemas.analytics_schemas import (
     TestExecutionOut,
     ExecutionSummary,
     CIBuildOut,
     BuildSummary,
+    ReleaseOut,
+    MLPredictionOut,
 )
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -246,3 +250,58 @@ def builds_summary(
         avg_duration_seconds=round(avg_duration, 2) if avg_duration else None,
         avg_coverage_percent=round(avg_coverage, 2) if avg_coverage else None,
     )
+
+
+# ------------------------------------------------------------------
+# Endpoints: Releases e histórico de predições
+# ------------------------------------------------------------------
+
+@router.get(
+    "/releases",
+    response_model=list[ReleaseOut],
+    summary="Listar releases com risk score",
+    description="Retorna releases persistidas, incluindo scores calculados pela IA.",
+)
+def list_releases(
+    project_name: Optional[str] = Query(None, description="Filtrar por nome do projeto"),
+    risk_label: Optional[str] = Query(None, description="Filtrar por rótulo: low, medium, high, critical"),
+    limite: int = Query(50, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[ReleaseOut]:
+    """Lista releases do mais recente ao mais antigo."""
+    query = select(Release)
+
+    if project_name:
+        query = query.where(Release.project_name == project_name)
+    if risk_label:
+        query = query.where(Release.risk_label == risk_label)
+
+    query = query.order_by(Release.created_at.desc()).limit(limite)
+    return db.execute(query).scalars().all()
+
+
+@router.get(
+    "/predictions",
+    response_model=list[MLPredictionOut],
+    summary="Histórico de predições de ML",
+    description="Lista predições persistidas em ml_predictions.",
+)
+def list_predictions(
+    prediction_type: Optional[str] = Query(None, description="Filtrar por tipo: anomaly, failure, risk"),
+    execution_id: Optional[int] = Query(None, description="Filtrar por execução vinculada"),
+    release_id: Optional[int] = Query(None, description="Filtrar por release vinculada"),
+    limite: int = Query(50, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[MLPredictionOut]:
+    """Lista o histórico de predições da mais recente para a mais antiga."""
+    query = select(MLPrediction)
+
+    if prediction_type:
+        query = query.where(MLPrediction.prediction_type == prediction_type)
+    if execution_id:
+        query = query.where(MLPrediction.execution_id == execution_id)
+    if release_id:
+        query = query.where(MLPrediction.release_id == release_id)
+
+    query = query.order_by(MLPrediction.created_at.desc()).limit(limite)
+    return db.execute(query).scalars().all()

@@ -154,7 +154,12 @@ class FailurePredictor:
         if imprimir_relatorio:
             y_pred = self.modelo.predict(X_val)
             print("[FailurePredictor] Relatório de classificação (validação):")
-            print(classification_report(y_val, y_pred, target_names=["passou", "falhou"]))
+            print(classification_report(
+                y_val, y_pred,
+                target_names=["passou", "falhou"],
+                labels=[0, 1],
+                zero_division=0,
+            ))
 
         return self
 

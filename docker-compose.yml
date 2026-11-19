@@ -8,6 +8,7 @@
 #   3. API disponível em: http://localhost:8000
 #   4. Docs da API em: http://localhost:8000/docs
 #   5. Jupyter Lab em: http://localhost:8888
+#   6. Dashboard em: http://localhost:8501
 
 services:
 
@@ -74,6 +75,27 @@ services:
         --reload
         --reload-dir /app/api
         --reload-dir /app/ingestion
+
+  # ------------------------------------------------------------------
+  # Serviço: Dashboard Streamlit
+  # Visualização de métricas, predições ML e releases
+  # ------------------------------------------------------------------
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/dashboard.Dockerfile
+    container_name: qa_metrics_dashboard
+    restart: unless-stopped
+    environment:
+      API_URL: http://qa_metrics_api:8000
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    volumes:
+      - ./dashboard:/app/dashboard
+    depends_on:
+      - api
+    networks:
+      - qa_metrics_network
 
   # ------------------------------------------------------------------
   # Serviço: Jupyter Lab
